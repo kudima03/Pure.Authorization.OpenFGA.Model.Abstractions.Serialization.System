@@ -569,6 +569,11 @@ public sealed record TypeDefinitionConverterTests
     )]
     [InlineData(
         /*lang=json,strict*/
+        """{"type":"t","relations":{"r":null}}""",
+        "Expected a JSON object for the OpenFGA userset."
+    )]
+    [InlineData(
+        /*lang=json,strict*/
         """{"type":"t","relations":{"r":{}}}""",
         "An OpenFGA userset must have exactly one of 'this', 'computedUserset', "
             + "'tupleToUserset', 'union', 'intersection' and 'difference'."
@@ -672,6 +677,11 @@ public sealed record TypeDefinitionConverterTests
     [InlineData(
         /*lang=json,strict*/
         """{"type":"t","metadata":{"relations":{"r":[]}}}""",
+        "Expected a JSON object for the OpenFGA relation metadata."
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"type":"t","metadata":{"relations":{"r":null}}}""",
         "Expected a JSON object for the OpenFGA relation metadata."
     )]
     [InlineData(
