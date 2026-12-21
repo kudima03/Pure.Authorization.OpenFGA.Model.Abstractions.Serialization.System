@@ -32,6 +32,8 @@ internal sealed record AuthorizationModelJsonModel : IAuthorizationModel
 /// <c>AuthorizationModel</c>, <c>{schema_version, type_definitions, conditions}</c>, as
 /// written by the OpenFGA CLI and accepted by the <c>WriteAuthorizationModel</c> API.
 /// Other properties, such as the <c>id</c> returned by the API, are ignored on read.
+/// A <c>conditions</c> key that differs from its condition's <c>name</c> throws
+/// <see cref="JsonException"/> on read, as OpenFGA rejects such a model.
 /// <c>conditions</c> is written only when the model has conditions.
 /// </summary>
 public sealed class AuthorizationModelConverter : JsonConverter<IAuthorizationModel>
@@ -82,11 +84,9 @@ public sealed class AuthorizationModelConverter : JsonConverter<IAuthorizationMo
                 default:
                     reader.ExpectObject("property 'conditions'");
 
-                    while (reader.NextEntry(out _))
+                    while (reader.NextEntry(out string key))
                     {
-                        conditions.Add(
-                            _conditions.Read(ref reader, typeof(ICondition), options)
-                        );
+                        conditions.Add(Condition(ref reader, key, options));
                     }
 
                     break;
@@ -139,5 +139,22 @@ public sealed class AuthorizationModelConverter : JsonConverter<IAuthorizationMo
         }
 
         writer.WriteEndObject();
+    }
+
+    private ICondition Condition(
+        ref Utf8JsonReader reader,
+        string key,
+        JsonSerializerOptions options
+    )
+    {
+        ICondition condition = _conditions.Read(ref reader, typeof(ICondition), options);
+        string name = condition.Name.TextValue;
+
+        return name == key
+            ? condition
+            : throw new JsonException(
+                $"The OpenFGA condition key '{key}' does not match the condition name "
+                    + $"'{name}'."
+            );
     }
 }

@@ -360,6 +360,16 @@ public sealed record AuthorizationModelConverterTests
         """{"schema_version":"1.1","conditions":{"c":1}}""",
         "Expected a JSON object for the OpenFGA condition."
     )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"schema_version":"1.1","conditions":{"c":null}}""",
+        "Expected a JSON object for the OpenFGA condition."
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"schema_version":"1.1","conditions":{"a":{"name":"b","expression":"true"}}}""",
+        "The OpenFGA condition key 'a' does not match the condition name 'b'."
+    )]
     public void ThrowsOnInvalidJson(string json, string message)
     {
         JsonException exception = Assert.Throws<JsonException>(() =>

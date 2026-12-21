@@ -48,8 +48,12 @@ internal sealed record RelationDefinitionJsonModel : IRelationDefinition
 /// <c>Userset</c>: the rewrite holds a bare <c>this</c>, and the forms are listed in
 /// <c>metadata.relations[relation].directly_related_user_types</c>. On read every
 /// <see cref="IDirect"/> of a relation gets that relation's list (empty when the metadata
-/// has none). On write the forms of a relation's <see cref="IDirect"/> nodes become its
-/// list; a relation without one gets an empty metadata entry, <c>{}</c>, as the OpenFGA CLI
+/// has none). A relation with a non-empty list but no <see cref="IDirect"/> anywhere
+/// in its rewrite throws <see cref="JsonException"/>, as OpenFGA rejects type
+/// restrictions on a relation that is not directly assignable; an empty or missing list
+/// is accepted, and metadata of a relation that is not defined is ignored, as OpenFGA
+/// does. On write the forms of a relation's <see cref="IDirect"/> nodes become its list;
+/// a relation without one gets an empty metadata entry, <c>{}</c>, as the OpenFGA CLI
 /// emits. A relation whose <see cref="IDirect"/> nodes have different sets of forms cannot
 /// be represented and throws <see cref="ArgumentException"/>. A type without relations is
 /// written without <c>relations</c> and <c>metadata</c>.
@@ -99,12 +103,15 @@ public sealed class TypeDefinitionConverter : JsonConverter<ITypeDefinition>
             }
         }
 
-        return new TypeDefinitionJsonModel(
-            new String(
-                name ?? throw Utf8JsonReaderExtensions.MissingProperty("type", Element)
-            ),
-            relations
-        );
+        string type =
+            name ?? throw Utf8JsonReaderExtensions.MissingProperty("type", Element);
+
+        foreach (IRelationDefinition relation in relations)
+        {
+            ExpectAssignable(type, relation, metadata);
+        }
+
+        return new TypeDefinitionJsonModel(new String(type), relations);
     }
 
     public override void Write(
@@ -148,6 +155,38 @@ public sealed class TypeDefinitionConverter : JsonConverter<ITypeDefinition>
         }
 
         writer.WriteEndObject();
+    }
+
+    private static void ExpectAssignable(
+        string type,
+        IRelationDefinition relation,
+        IReadOnlyDictionary<string, IEnumerable<ISubjectForm>> metadata
+    )
+    {
+        string name = relation.Name.TextValue;
+
+        if (metadata.GetValueOrDefault(name, []).Any() && !HasDirect(relation.Rewrite))
+        {
+            throw new JsonException(
+                $"The OpenFGA relation '{name}' of type '{type}' has "
+                    + "directly_related_user_types but no 'this' in its rewrite. OpenFGA "
+                    + "rejects type restrictions on a relation that is not directly "
+                    + "assignable."
+            );
+        }
+    }
+
+    private static bool HasDirect(IRewrite rewrite)
+    {
+        return rewrite switch
+        {
+            IDirect => true,
+            IUnion union => union.Children.Any(HasDirect),
+            IIntersection intersection => intersection.Children.Any(HasDirect),
+            IDifference difference => HasDirect(difference.Base)
+                || HasDirect(difference.Subtract),
+            _ => false,
+        };
     }
 
     private void ReadMetadata(
