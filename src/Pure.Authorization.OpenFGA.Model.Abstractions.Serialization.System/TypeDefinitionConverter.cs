@@ -103,8 +103,8 @@ public sealed class TypeDefinitionConverter : JsonConverter<ITypeDefinition>
             }
         }
 
-        string type =
-            name ?? throw Utf8JsonReaderExtensions.MissingProperty("type", Element);
+        string type = name
+            ?? throw Utf8JsonReaderExtensions.MissingProperty("type", Element);
 
         foreach (IRelationDefinition relation in relations)
         {
