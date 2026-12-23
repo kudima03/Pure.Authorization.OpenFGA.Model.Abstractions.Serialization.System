@@ -79,14 +79,12 @@ public sealed class ConditionParameterTypeConverter
             }
         }
 
-        string enumValue =
-            typeName
+        string enumValue = typeName
             ?? throw Utf8JsonReaderExtensions.MissingProperty("type_name", Element);
 
-        string name =
-            Names.FirstOrDefault(candidate =>
-                Prefix + candidate.ToUpperInvariant() == enumValue
-            )
+        string name = Names.FirstOrDefault(candidate =>
+            Prefix + candidate.ToUpperInvariant() == enumValue
+        )
             ?? throw new JsonException(
                 $"'{enumValue}' is not a supported OpenFGA condition parameter type_name."
             );
