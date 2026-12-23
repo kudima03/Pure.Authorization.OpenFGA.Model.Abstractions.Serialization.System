@@ -93,7 +93,6 @@ public sealed record ConditionConverterTests
               "expression": "current_time < grant_time + duration",
               "parameters": {
                 "current_time": { "type_name": "TYPE_NAME_TIMESTAMP" },
-                "unused": null,
                 "allowed": {
                   "type_name": "TYPE_NAME_LIST",
                   "generic_types": [{ "type_name": "TYPE_NAME_STRING" }]
@@ -174,6 +173,11 @@ public sealed record ConditionConverterTests
         /*lang=json,strict*/
         """{"name":"always","expression":"true","parameters":[]}""",
         "Expected a JSON object for the OpenFGA property 'parameters'."
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"name":"always","expression":"true","parameters":{"x":null}}""",
+        "Expected a JSON object for the OpenFGA condition parameter type."
     )]
     public void ThrowsOnInvalidJson(string json, string message)
     {

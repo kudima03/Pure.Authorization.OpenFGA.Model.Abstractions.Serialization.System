@@ -4,8 +4,9 @@ namespace Pure.Authorization.OpenFGA.Model.Abstractions.Serialization.System;
 
 /// <summary>
 /// Forward-only reading helpers shared by the converters. They follow the protobuf JSON
-/// mapping OpenFGA uses: a property whose value is <c>null</c> is treated as absent, and
-/// properties the converter does not know are skipped.
+/// mapping OpenFGA uses: a property whose value is <c>null</c> is treated as absent,
+/// properties the converter does not know are skipped, and a map entry whose value is
+/// <c>null</c> is kept, so that the reader of the value rejects it.
 /// </summary>
 internal static class Utf8JsonReaderExtensions
 {
@@ -45,16 +46,45 @@ internal static class Utf8JsonReaderExtensions
         params string[] known
     )
     {
-        return reader.NextMember(out name, known.Contains);
+        _ = reader.Read();
+
+        while (reader.TokenType == JsonTokenType.PropertyName)
+        {
+            name = reader.GetString()!;
+            _ = reader.Read();
+
+            if (reader.TokenType != JsonTokenType.Null && known.Contains(name))
+            {
+                return true;
+            }
+
+            reader.Skip();
+            _ = reader.Read();
+        }
+
+        name = null!;
+        return false;
     }
 
     /// <summary>
     /// Advances to the value of the next entry of the current object, read as a protobuf
-    /// map, whose value is not <c>null</c>. Returns <c>false</c> at the end of the object.
+    /// map. A <c>null</c> value is not skipped: OpenFGA rejects it, and so does the reader
+    /// of the value. Returns <c>false</c> at the end of the object.
     /// </summary>
     public static bool NextEntry(this ref Utf8JsonReader reader, out string key)
     {
-        return reader.NextMember(out key, _ => true);
+        _ = reader.Read();
+
+        if (reader.TokenType != JsonTokenType.PropertyName)
+        {
+            key = null!;
+            return false;
+        }
+
+        key = reader.GetString()!;
+        _ = reader.Read();
+
+        return true;
     }
 
     /// <summary>
@@ -72,31 +102,5 @@ internal static class Utf8JsonReaderExtensions
         return new JsonException(
             $"The OpenFGA {element} is missing the required property '{property}'."
         );
-    }
-
-    private static bool NextMember(
-        this ref Utf8JsonReader reader,
-        out string name,
-        Func<string, bool> wanted
-    )
-    {
-        _ = reader.Read();
-
-        while (reader.TokenType == JsonTokenType.PropertyName)
-        {
-            name = reader.GetString()!;
-            _ = reader.Read();
-
-            if (reader.TokenType != JsonTokenType.Null && wanted(name))
-            {
-                return true;
-            }
-
-            reader.Skip();
-            _ = reader.Read();
-        }
-
-        name = null!;
-        return false;
     }
 }

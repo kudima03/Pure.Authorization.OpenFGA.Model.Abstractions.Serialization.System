@@ -416,7 +416,9 @@ public sealed record TypeDefinitionConverterTests
         IUnion union = Assert.IsType<IUnion>(
             ReadRewrite(
                 /*lang=json,strict*/
-                """{"union":{"child":[{"this":{}},{"computedUserset":{"relation":"editor"}}]}}"""
+                """{"union":{"child":[{"this":{}},{"computedUserset":{"relation":"editor"}}]}}""",
+                /*lang=json,strict*/
+                """[{"type":"user"}]"""
             ),
             exactMatch: false
         );
@@ -484,7 +486,9 @@ public sealed record TypeDefinitionConverterTests
         IDifference difference = Assert.IsType<IDifference>(
             ReadRewrite(
                 /*lang=json,strict*/
-                """{"difference":{"subtract":{"computedUserset":{"relation":"blocked"}},"base":{"this":{}}}}"""
+                """{"difference":{"subtract":{"computedUserset":{"relation":"blocked"}},"base":{"this":{}}}}""",
+                /*lang=json,strict*/
+                """[{"type":"user"}]"""
             ),
             exactMatch: false
         );
@@ -520,6 +524,125 @@ public sealed record TypeDefinitionConverterTests
         );
 
         Assert.Equal("editor", computed.Relation.TextValue);
+    }
+
+    [Theory]
+    [InlineData( /*lang=json,strict*/
+        """{"intersection":{"child":[{"computedUserset":{"relation":"a"}},{"this":{}}]}}"""
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"difference":{"base":{"computedUserset":{"relation":"a"}},"subtract":{"this":{}}}}"""
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"union":{"child":[{"difference":{"base":{"this":{}},"subtract":{"computedUserset":{"relation":"a"}}}}]}}"""
+    )]
+    public void ReadsRestrictionsOfNestedDirect(string userset)
+    {
+        _ = Assert.IsType<IRewrite>(
+            ReadRewrite(
+                userset,
+                /*lang=json,strict*/
+                """[{"type":"user"}]"""
+            ),
+            exactMatch: false
+        );
+    }
+
+    [Theory]
+    [InlineData( /*lang=json,strict*/
+        """{"viewer":{}}"""
+    )]
+    [InlineData( /*lang=json,strict*/
+        """{"viewer":{"directly_related_user_types":[]}}"""
+    )]
+    [InlineData( /*lang=json,strict*/
+        """{"viewer":{"directly_related_user_types":null}}"""
+    )]
+    [InlineData( /*lang=json,strict*/
+        """{"editor":{"directly_related_user_types":[{"type":"user"}]}}"""
+    )]
+    [InlineData( /*lang=json,strict*/
+        """{}"""
+    )]
+    public void ReadsRelationWithoutDirectAndRestrictions(string metadata)
+    {
+        ITypeDefinition type = JsonSerializer.Deserialize<ITypeDefinition>(
+            $$"""
+            {
+              "type": "document",
+              "relations": { "viewer": { "computedUserset": { "relation": "owner" } } },
+              "metadata": { "relations": {{metadata}} }
+            }
+            """,
+            _options
+        )!;
+
+        Assert.Equal(
+            "owner",
+            Assert
+                .IsType<IComputedRelation>(
+                    Assert.Single(type.Relations).Rewrite,
+                    exactMatch: false
+                )
+                .Relation.TextValue
+        );
+    }
+
+    [Theory]
+    [InlineData( /*lang=json,strict*/
+        """{"computedUserset":{"relation":"owner"}}"""
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"tupleToUserset":{"tupleset":{"relation":"parent"},"computedUserset":{"relation":"viewer"}}}"""
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"union":{"child":[{"computedUserset":{"relation":"a"}},{"computedUserset":{"relation":"b"}}]}}"""
+    )]
+    [InlineData( /*lang=json,strict*/
+        """{"intersection":{"child":[]}}"""
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"difference":{"base":{"computedUserset":{"relation":"a"}},"subtract":{"union":{}}}}"""
+    )]
+    public void ThrowsOnRestrictionsOfRelationWithoutDirect(string userset)
+    {
+        AssertNotAssignable(
+            $$"""
+            {
+              "type": "document",
+              "relations": { "viewer": {{userset}} },
+              "metadata": {
+                "relations": {
+                  "viewer": { "directly_related_user_types": [{ "type": "user" }] }
+                }
+              }
+            }
+            """
+        );
+    }
+
+    [Fact]
+    public void ThrowsOnRestrictionsOfRelationWithoutDirectBeforeRelations()
+    {
+        AssertNotAssignable(
+            /*lang=json,strict*/
+            """
+            {
+              "metadata": {
+                "relations": {
+                  "viewer": { "directly_related_user_types": [{ "type": "user" }] }
+                }
+              },
+              "relations": { "viewer": { "computedUserset": { "relation": "owner" } } },
+              "type": "document"
+            }
+            """
+        );
     }
 
     [Theory]
@@ -565,6 +688,11 @@ public sealed record TypeDefinitionConverterTests
     [InlineData(
         /*lang=json,strict*/
         """{"type":"t","relations":{"r":1}}""",
+        "Expected a JSON object for the OpenFGA userset."
+    )]
+    [InlineData(
+        /*lang=json,strict*/
+        """{"type":"t","relations":{"r":null}}""",
         "Expected a JSON object for the OpenFGA userset."
     )]
     [InlineData(
@@ -676,6 +804,11 @@ public sealed record TypeDefinitionConverterTests
     )]
     [InlineData(
         /*lang=json,strict*/
+        """{"type":"t","metadata":{"relations":{"r":null}}}""",
+        "Expected a JSON object for the OpenFGA relation metadata."
+    )]
+    [InlineData(
+        /*lang=json,strict*/
         """{"type":"t","metadata":{"relations":{"r":{"directly_related_user_types":{}}}}}""",
         "Expected a JSON array for the OpenFGA property 'directly_related_user_types'."
     )]
@@ -693,7 +826,7 @@ public sealed record TypeDefinitionConverterTests
         Assert.Equal(message, exception.Message);
     }
 
-    private IRewrite ReadRewrite(string userset)
+    private IRewrite ReadRewrite(string userset, string forms = "[]")
     {
         ITypeDefinition type = JsonSerializer.Deserialize<ITypeDefinition>(
             $$"""
@@ -702,7 +835,7 @@ public sealed record TypeDefinitionConverterTests
               "relations": { "viewer": {{userset}} },
               "metadata": {
                 "relations": {
-                  "viewer": { "directly_related_user_types": [{ "type": "user" }] }
+                  "viewer": { "directly_related_user_types": {{forms}} }
                 }
               }
             }
@@ -714,6 +847,21 @@ public sealed record TypeDefinitionConverterTests
         Assert.Equal("viewer", relation.Name.TextValue);
 
         return relation.Rewrite;
+    }
+
+    private void AssertNotAssignable(string json)
+    {
+        JsonException exception = Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<ITypeDefinition>(json, _options)
+        );
+
+        Assert.Equal(
+            "The OpenFGA relation 'viewer' of type 'document' has "
+                + "directly_related_user_types but no 'this' in its rewrite. OpenFGA "
+                + "rejects type restrictions on a relation that is not directly "
+                + "assignable.",
+            exception.Message
+        );
     }
 
     private void AssertUnrepresentable(IRewrite rewrite)
